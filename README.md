@@ -34,4 +34,4 @@ python3 -B tests/verify.py
 
 ## Licença
 
-MIT License — Copyright (c) 2026 Carlos.
+Apache License 2.0 — Copyright (c) 2026 Carlos (C12V). Consulte [LICENSE](LICENSE) e [NOTICE](NOTICE).
