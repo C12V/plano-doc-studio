@@ -1,5 +1,7 @@
 # plano-doc-studio
 
+[![CI](https://github.com/C12V/plano-doc-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/C12V/plano-doc-studio/actions/workflows/ci.yml)
+
 Bancada de reprografia e digitalização de documentos executada localmente no navegador, com retificação projetiva, remoção de sombras por Guided Filter, binarização Sauvola/Wolf por imagem integral, inspeção/remoção binária de EXIF/GPS e geração nativa de PDF 1.4 multipágina. Sem bibliotecas externas, sem uploads e sem CDNs.
 
 ## Pipeline técnico
