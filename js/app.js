@@ -261,7 +261,9 @@
     if (!state.sourceData || !state.quad) return;
     const tStart = performance.now();
     const q = Geom.orderQuadCorners(state.quad);
-    state.quad = q;
+    if (!fastPreview) {
+      state.quad = q;
+    }
 
     const dims = Geom.computeOutputDimensions(q, state.sourceW, state.sourceH, state.aspect, fastPreview ? 640 : 1040);
     const dstQuad = [
@@ -581,8 +583,8 @@
         const maxSide = 1400;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
-        c.width = Math.max(100, Math.round(img.width * scale));
-        c.height = Math.max(100, Math.round(img.height * scale));
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(blobUrl);
         loadImageFromCanvas(c, bytes);
@@ -650,6 +652,7 @@
     function releaseSrc() {
       if (state.draggingCorner >= 0) {
         state.draggingCorner = -1;
+        state.quad = Geom.orderQuadCorners(state.quad);
         processPipeline(false);
       }
     }
@@ -730,6 +733,7 @@
       if ($('dialog-camera').open) $('dialog-camera').close();
     }
 
+    $('dialog-camera').addEventListener('close', closeCamera);
     $('btn-camera-cancel').addEventListener('click', closeCamera);
     $('btn-camera-snap').addEventListener('click', function () {
       const v = $('camera-video');

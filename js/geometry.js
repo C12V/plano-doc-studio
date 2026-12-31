@@ -364,6 +364,7 @@
   }
 
   function clampInt(v, lo, hi) {
+    if (!Number.isFinite(v)) return lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
 
@@ -384,12 +385,32 @@
       let dstOff = y * dstW * 4;
 
       for (let x = 0; x < dstW; x++) {
+        if (Math.abs(szDen) < 1e-9) {
+          dst[dstOff] = 248;
+          dst[dstOff + 1] = 246;
+          dst[dstOff + 2] = 240;
+          dst[dstOff + 3] = 255;
+          sxNum += h0;
+          syNum += h3;
+          szDen += h6;
+          dstOff += 4;
+          continue;
+        }
         const invZ = 1 / szDen;
         const sx = sxNum * invZ;
         const sy = syNum * invZ;
         sxNum += h0;
         syNum += h3;
         szDen += h6;
+
+        if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+          dst[dstOff] = 248;
+          dst[dstOff + 1] = 246;
+          dst[dstOff + 2] = 240;
+          dst[dstOff + 3] = 255;
+          dstOff += 4;
+          continue;
+        }
 
         if (fastBilinear) {
           const x0 = clampInt(Math.floor(sx), 0, maxX);

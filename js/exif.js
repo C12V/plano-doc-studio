@@ -78,9 +78,11 @@
     return deg.toFixed(4) + '°';
   }
 
-  function parseIfd(bytes, tiffStart, ifdOffset, le, isGps, tagsOut) {
+  function parseIfd(bytes, tiffStart, ifdOffset, le, isGps, tagsOut, visited, depth) {
+    if (depth > 4 || visited.has(ifdOffset)) return;
+    visited.add(ifdOffset);
     const base = tiffStart + ifdOffset;
-    if (base + 2 > bytes.length) return;
+    if (base < 0 || base + 2 > bytes.length) return;
     const count = Math.min(80, readU16(bytes, base, le));
     let exifSub = 0;
     let gpsSub = 0;
@@ -110,11 +112,16 @@
       let value = '';
       if (type === 2) {
         const ptr = cnt <= 4 ? valOff : tiffStart + rawOff;
-        value = readAscii(bytes, ptr, Math.min(cnt, 96));
+        if (ptr >= 0 && ptr < bytes.length) {
+          value = readAscii(bytes, ptr, Math.min(cnt, 96));
+        }
       } else if (type === 3 && cnt === 1) {
         value = String(readU16(bytes, valOff, le));
       } else if (type === 5 && isGps && cnt >= 3) {
-        value = formatGpsCoord(bytes, tiffStart + rawOff, le);
+        const coordOff = tiffStart + rawOff;
+        if (coordOff >= 0 && coordOff + 24 <= bytes.length) {
+          value = formatGpsCoord(bytes, coordOff, le);
+        }
       }
 
       if (value) {
@@ -122,24 +129,29 @@
       }
     }
 
-    if (exifSub > 0 && exifSub < bytes.length) {
-      parseIfd(bytes, tiffStart, exifSub, le, false, tagsOut);
+    if (exifSub > 0 && tiffStart + exifSub < bytes.length) {
+      parseIfd(bytes, tiffStart, exifSub, le, false, tagsOut, visited, depth + 1);
     }
-    if (gpsSub > 0 && gpsSub < bytes.length) {
-      parseIfd(bytes, tiffStart, gpsSub, le, true, tagsOut);
+    if (gpsSub > 0 && tiffStart + gpsSub < bytes.length) {
+      parseIfd(bytes, tiffStart, gpsSub, le, true, tagsOut, visited, depth + 1);
     }
+  }
+
+  function parseTiffExif(tiffBytes, tagsOut) {
+    if (!tiffBytes || tiffBytes.length < 8) return;
+    const endian = readAscii(tiffBytes, 0, 2);
+    if (endian !== 'II' && endian !== 'MM') return;
+    const le = endian === 'II';
+    if (readU16(tiffBytes, 2, le) !== 42) return;
+    const firstIfd = readU32(tiffBytes, 4, le);
+    if (firstIfd >= tiffBytes.length) return;
+    parseIfd(tiffBytes, 0, firstIfd, le, false, tagsOut, new Set(), 0);
   }
 
   function parseExifPayload(payload, tagsOut) {
     if (payload.length < 14) return;
     if (readAscii(payload, 0, 6) !== 'Exif') return;
-    const tiffStart = 6;
-    const endian = readAscii(payload, tiffStart, 2);
-    if (endian !== 'II' && endian !== 'MM') return;
-    const le = endian === 'II';
-    if (readU16(payload, tiffStart + 2, le) !== 42) return;
-    const firstIfd = readU32(payload, tiffStart + 4, le);
-    parseIfd(payload, tiffStart, firstIfd, le, false, tagsOut);
+    parseTiffExif(payload.subarray(6), tagsOut);
   }
 
   function isPng(bytes) {
@@ -163,17 +175,21 @@
     if (isJpeg(bytes)) {
       format = 'JPEG';
       let off = 2;
-      while (off + 4 <= bytes.length) {
+      while (off < bytes.length) {
         if (bytes[off] !== 0xFF) break;
-        const marker = bytes[off + 1];
-        if (marker === 0xDA || marker === 0xD9) break;
+        // Per ITU-T T.81 B.1.1.2, any number of 0xFF fill bytes may precede a marker.
+        while (off < bytes.length && bytes[off] === 0xFF) off++;
+        if (off >= bytes.length) break;
+        const marker = bytes[off];
+        off++;
+        if (marker === 0x00 || marker === 0xDA || marker === 0xD9) break;
         if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
-          off += 2;
           continue;
         }
-        const segLen = readU16(bytes, off + 2, false);
-        if (segLen < 2 || off + 2 + segLen > bytes.length) break;
-        const payload = bytes.subarray(off + 4, off + 2 + segLen);
+        if (off + 2 > bytes.length) break;
+        const segLen = readU16(bytes, off, false);
+        if (segLen < 2 || off + segLen > bytes.length) break;
+        const payload = bytes.subarray(off + 2, off + segLen);
 
         if (marker === 0xE1) {
           metadataBytes += segLen + 2;
@@ -193,7 +209,7 @@
           metadataBytes += segLen + 2;
           tags.push({ section: 'APP', tag: '0xFF' + marker.toString(16).toUpperCase(), value: segLen + ' bytes' });
         }
-        off += 2 + segLen;
+        off += segLen;
       }
     } else if (isPng(bytes)) {
       format = 'PNG';
@@ -202,7 +218,15 @@
         const len = readU32(bytes, off, false);
         const type = readAscii(bytes, off + 4, 4);
         if (off + 12 + len > bytes.length) break;
-        if (type === 'eXIf' || type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+        if (type === 'eXIf') {
+          metadataBytes += len + 12;
+          const payload = bytes.subarray(off + 8, off + 8 + len);
+          const beforeCount = tags.length;
+          parseTiffExif(payload, tags);
+          if (tags.length === beforeCount) {
+            tags.push({ section: 'PNG', tag: 'eXIf', value: len + ' bytes' });
+          }
+        } else if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
           metadataBytes += len + 12;
           const payload = bytes.subarray(off + 8, off + 8 + len);
           tags.push({
@@ -230,35 +254,46 @@
     if (isJpeg(bytes)) {
       const chunks = [bytes.subarray(0, 2)];
       let off = 2;
-      while (off + 4 <= bytes.length) {
+      while (off < bytes.length) {
         if (bytes[off] !== 0xFF) {
           chunks.push(bytes.subarray(off));
           break;
         }
-        const marker = bytes[off + 1];
-        if (marker === 0xDA) {
-          chunks.push(bytes.subarray(off));
+        const markerStart = off;
+        while (off < bytes.length && bytes[off] === 0xFF) off++;
+        if (off >= bytes.length) {
+          chunks.push(bytes.subarray(markerStart));
+          break;
+        }
+        const marker = bytes[off];
+        off++;
+        if (marker === 0x00 || marker === 0xDA) {
+          chunks.push(bytes.subarray(markerStart));
           break;
         }
         if (marker === 0xD9) {
-          chunks.push(bytes.subarray(off, off + 2));
+          chunks.push(bytes.subarray(markerStart, off));
           break;
         }
         if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
-          chunks.push(bytes.subarray(off, off + 2));
-          off += 2;
+          chunks.push(bytes.subarray(markerStart, off));
           continue;
         }
-        const segLen = readU16(bytes, off + 2, false);
-        if (segLen < 2 || off + 2 + segLen > bytes.length) {
-          chunks.push(bytes.subarray(off));
+        if (off + 2 > bytes.length) {
+          chunks.push(bytes.subarray(markerStart));
+          break;
+        }
+        const segLen = readU16(bytes, off, false);
+        if (segLen < 2 || off + segLen > bytes.length) {
+          chunks.push(bytes.subarray(markerStart));
           break;
         }
         const strip = (marker >= 0xE1 && marker <= 0xEF) || marker === 0xFE;
         if (!strip) {
-          chunks.push(bytes.subarray(off, off + 2 + segLen));
+          chunks.push(new Uint8Array([0xFF, marker]));
+          chunks.push(bytes.subarray(off, off + segLen));
         }
-        off += 2 + segLen;
+        off += segLen;
       }
       return concatUint8(chunks);
     }

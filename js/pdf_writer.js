@@ -98,7 +98,6 @@
     }
     const opts = options || {};
     const pageSizeMode = opts.pageSize || 'auto';
-    const marginPt = pageSizeMode === 'auto' ? 0 : (typeof opts.marginPt === 'number' ? opts.marginPt : 18);
 
     // Binary comment line marks PDF as containing non-ASCII bytes per PDF 1.4 spec.
     const header = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]);
@@ -139,10 +138,15 @@
     for (let i = 0; i < prepared.length; i++) {
       const item = prepared[i];
       const p = item.p;
+      if (!Number.isFinite(p.widthPx) || !Number.isFinite(p.heightPx) || p.widthPx <= 0 || p.heightPx <= 0) {
+        throw new Error('Dimensões de página inválidas na página ' + (i + 1) + '.');
+      }
       const w = Math.max(1, Math.round(p.widthPx));
       const h = Math.max(1, Math.round(p.heightPx));
-      const box = computePageBox(w, h, p.pageSize || pageSizeMode);
-      const fit = fitImageIntoBox(w, h, box[0], box[1], marginPt);
+      const pMode = p.pageSize || pageSizeMode;
+      const pMargin = pMode === 'auto' ? 0 : (typeof opts.marginPt === 'number' ? opts.marginPt : 18);
+      const box = computePageBox(w, h, pMode);
+      const fit = fitImageIntoBox(w, h, box[0], box[1], pMargin);
 
       let imgData;
       let filter;

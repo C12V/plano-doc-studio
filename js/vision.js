@@ -502,10 +502,29 @@
         if (candidate.length === 4) {
           const ordered = geom.orderQuadCorners(candidate);
           if (scoreQuad(ordered, ds.w, ds.h) > 0) {
-            bestQuad = ordered.map(function (p) {
+            const sx = w / ds.w;
+            const sy = h / ds.h;
+            const mapped = ordered.map(function (p) {
               return {
-                x: clamp(p.x / ds.scale, 0, w - 1),
-                y: clamp(p.y / ds.scale, 0, h - 1)
+                x: clamp(p.x * sx, 0, w - 1),
+                y: clamp(p.y * sy, 0, h - 1)
+              };
+            });
+            const cx = (mapped[0].x + mapped[1].x + mapped[2].x + mapped[3].x) * 0.25;
+            const cy = (mapped[0].y + mapped[1].y + mapped[2].y + mapped[3].y) * 0.25;
+            const minSpan = Math.min(
+              Math.hypot(mapped[1].x - mapped[0].x, mapped[1].y - mapped[0].y),
+              Math.hypot(mapped[3].x - mapped[0].x, mapped[3].y - mapped[0].y)
+            );
+            // Small inward inset trims the morphological dilation rim along dark backgrounds.
+            const inset = minSpan > 200 ? 4.0 : 0;
+            bestQuad = mapped.map(function (p) {
+              const dx = cx - p.x;
+              const dy = cy - p.y;
+              const len = Math.hypot(dx, dy) || 1;
+              return {
+                x: clamp(p.x + (dx / len) * inset, 0, w - 1),
+                y: clamp(p.y + (dy / len) * inset, 0, h - 1)
               };
             });
           }
