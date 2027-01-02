@@ -364,8 +364,9 @@ class TestPlanoDocStudio(unittest.TestCase):
         for rel in ("index.html", "README.md"):
             self.assertIsNone(emoji_re.search((ROOT / rel).read_text(encoding="utf-8")), rel)
         lic = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
         self.assertIn("Apache License", lic)
-        self.assertIn("2026 Carlos", lic)
+        self.assertIn("2026 Carlos", notice)
 
 
 if __name__ == "__main__":
